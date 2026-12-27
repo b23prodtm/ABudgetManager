@@ -19,7 +19,10 @@ data:
     - generic-aarch64
   applicationEnvironmentVariables:
     - APP_FULL_BASE_URL: 'http://localhost'
-    - API_TOKEN: 'set-in-balena-cloud'
   post-provisioning: >-
-    Set APP_FULL_BASE_URL and API_TOKEN as fleet variables, then deploy.
-    The web UI is served on port 80 of the device.
+    Before use, set API_TOKEN (required, secret, identical for web and api:
+    one all-services fleet/device variable, or identical service-scoped
+    values) and APP_FULL_BASE_URL (public URL) as fleet or device variables in the
+    balenaCloud dashboard. SECURITY_SALT is optional: when unset, a salt is
+    generated once in /data/.salt on the data volume. The web UI is
+    served on port 80 of the device.

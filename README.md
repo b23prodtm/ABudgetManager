@@ -24,17 +24,80 @@ UI in French, code and docs in English, amounts in EUR (stored as integer cents)
 | `web/` | CakePHP 5 application (SQLite) |
 | `api/` | Flask API: `POST /extract/statement`, `POST /extract/payslip` (multipart `file`, PDF), `GET /health` |
 | `db/` | Owner of the SQLite volume: nightly `VACUUM INTO` backups, 14 kept (`/data/backups`) |
-| `docker-compose.yml` | `init-web` (migrations, salt), `db`, `web`, `api` |
+| `docker-compose.yml` | Root compose read as-is by balena: `init-web` (migrations, salt), `db`, `web`, `api` |
+| `docker-compose.local.yml` | Local-only override layering shell/`.env` substitution on the root compose (ignored by balena) |
 
 ## Deployment (Balena Cloud)
 
-Click the **balena deploy** button above, pick a fleet (e.g. `raspberry-pi2`), then set `APP_FULL_BASE_URL` and `API_TOKEN` as fleet variables. `docker-compose.yml` uses Compose `version: '2.1'` with balena-supported options only (no `container_name`, no `depends_on` conditions).
+Click the **balena deploy** button above and pick a fleet (e.g. `raspberry-pi2`),
+then set the variables below in the balenaCloud dashboard **before relying on
+the deployment**. The web UI is served on port 80 of the device; the `api`
+service publishes no port and is reachable only on the internal network.
 
-## Run
+### How balena variables work here
+
+balena reads the root `docker-compose.yml` as-is: it does **not** perform
+Compose `${...}` substitution and does not support `env_file` or `secrets:`
+in that file, so a `${...}` value there would reach the container literally.
+The root compose therefore contains only literal defaults (empty token/salt,
+`http://localhost`), and real values are injected from dashboard variables,
+which override those defaults. Never commit a real token or salt to git, the
+compose file or `balena.yml`.
+
+A dashboard variable can be set at fleet or device level, for **all services**
+or scoped to one service. When the same name exists in several scopes, the
+highest priority wins:
+
+1. device + service
+2. device, all services
+3. fleet + service
+4. fleet, all services
+5. literal default in `docker-compose.yml`
+
+Beware asymmetric overrides: a higher-priority variable set on only one of
+`web`/`api` silently breaks the token match below (extraction then fails
+with 401), and one set on only one of `web`/`init-web` breaks the salt match.
+
+### Variables to set
+
+| Variable | Required | Scope | Notes |
+|---|---|---|---|
+| `API_TOKEN` | **Yes, secret** | One all-services fleet/device variable (recommended: a single value cannot mismatch), or identical service-scoped values on `web` and `api` | Generate e.g. with `openssl rand -hex 32`. `web` sends it as a Bearer token and `api` checks it, so both services must receive the **same** value. If it is empty/unset the extraction API accepts **unauthenticated** requests on the internal network — do not run a real deployment that way. |
+| `APP_FULL_BASE_URL` | Yes for real use | `web` service, or all services | Public URL of the device/app, e.g. `https://budget.example.com`. The `http://localhost` compose/`balena.yml` default is for local use only. |
+| `SECURITY_SALT` | No, secret if set | All services, or identical values on `web` and `init-web` | See below. |
+
+`SECURITY_SALT`: if the variable is set (non-empty) it takes priority and is used
+as-is; it is **not** written to disk. If it is unset/empty, the entrypoint
+generates a salt once and persists it in `/data/.salt` (mode `600`) on the
+data volume, reused by `init-web` and `web` across restarts. Pick one method
+and keep the value stable: changing the salt invalidates existing sessions
+and security tokens, and removing a previously set `SECURITY_SALT` variable falls
+back to the (different) file salt.
+
+Changing a dashboard variable restarts the affected service(s): an
+all-services change restarts every service, a service-scoped change only
+that service — when rotating `API_TOKEN` with service scopes, update `web` and
+`api` to the same new value.
+
+## Run (local Docker Compose)
+
+Locally, layer `docker-compose.local.yml` (ignored by balena) over the root
+compose so shell/`.env` substitution applies. `API_TOKEN` is mandatory there —
+Compose refuses to start without it:
 
 ```sh
-docker compose up --build        # http://localhost  (set APP_FULL_BASE_URL / API_TOKEN as needed)
+export API_TOKEN=$(openssl rand -hex 32)   # or put it in a local .env (git-ignored)
+# optional: export APP_FULL_BASE_URL=http://localhost
+# optional: export SECURITY_SALT=$(openssl rand -hex 32)   # else /data/.salt is generated
+docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+# http://localhost
 ```
+
+Plain `docker compose up --build` uses only the root compose literal
+defaults (empty `API_TOKEN`, i.e. unauthenticated extraction API, and a generated
+`/data/.salt`): acceptable for a throwaway local smoke test — that is what
+CI runs — but not for real data. Keep the same `API_TOKEN`/`SECURITY_SALT` values across
+restarts of a given local stack.
 
 Development without Docker:
 

@@ -1,0 +1,18 @@
+# Local Docker Compose ONLY -- never read by balenaCloud, which reads the
+# root docker-compose.yml as-is (no substitution, no env_file, no secrets:).
+# Layer this file on top locally so shell / .env values are substituted:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+# Put values in your shell or in a local .env file (git-ignored); never
+# commit a real token or salt.
+services:
+  init-web:
+    environment:
+      SECURITY_SALT: "${SECURITY_SALT:-}"
+  web:
+    environment:
+      APP_FULL_BASE_URL: "${APP_FULL_BASE_URL:-http://localhost}"
+      API_TOKEN: "${API_TOKEN:?Set API_TOKEN in your shell or .env (e.g. openssl rand -hex 32)}"
+      SECURITY_SALT: "${SECURITY_SALT:-}"
+  api:
+    environment:
+      API_TOKEN: "${API_TOKEN:?Set API_TOKEN in your shell or .env (e.g. openssl rand -hex 32)}"

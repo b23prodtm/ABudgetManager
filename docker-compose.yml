@@ -1,4 +1,10 @@
-# Compatible with balenaCloud multi-container deployments.
+# Root compose read as-is by the balenaCloud deploy button / builder.
+# balena does not perform Compose variable substitution and does not support
+# env_file or secrets: in this file, so every value below is a literal
+# default. Real values come from balenaCloud dashboard variables (fleet or
+# device, all-services or service-scoped), which override these defaults.
+# For local Docker Compose with shell/.env substitution, layer
+# docker-compose.local.yml on top (see README); balena ignores that file.
 version: '2.1'
 
 services:
@@ -9,6 +15,8 @@ services:
     restart: "no"
     environment:
       DB_PATH: /data/budget.sqlite
+      # Empty = entrypoint generates /data/.salt (mode 600) on the volume.
+      SECURITY_SALT: ""
     volumes:
       - data:/data
 
@@ -35,19 +43,23 @@ services:
     environment:
       DEBUG: "false"
       APP_DEFAULT_TIMEZONE: Europe/Paris
-      APP_FULL_BASE_URL: ${APP_FULL_BASE_URL:-http://localhost}
+      # Default only: set the real public URL as a balena variable.
+      APP_FULL_BASE_URL: http://localhost
       DB_PATH: /data/budget.sqlite
       API_URL: http://api:5000
-      API_TOKEN: ${API_TOKEN:-}
+      # Empty default only: a balena variable MUST provide the real token,
+      # identical to the api service token (see README).
+      API_TOKEN: ""
+      SECURITY_SALT: ""
     volumes:
       - data:/data
 
-  # Python extraction API (PDF -> JSON)
+  # Python extraction API (PDF -> JSON), internal network only (no ports)
   api:
     build: ./api
     restart: unless-stopped
     environment:
-      API_TOKEN: ${API_TOKEN:-}
+      API_TOKEN: ""
 
 volumes:
   data:
