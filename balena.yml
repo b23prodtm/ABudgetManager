@@ -25,4 +25,7 @@ data:
     values) and APP_FULL_BASE_URL (public URL) as fleet or device variables in the
     balenaCloud dashboard. SECURITY_SALT is optional: when unset, a salt is
     generated once in /data/.salt on the data volume. The web UI is
-    served on port 80 of the device.
+    served on port 80 of the device. Optional: set TUNNEL_TOKEN (secret)
+    scoped to the cloudflared service only to expose the web UI on a
+    public hostname via a Cloudflare Tunnel routed to http://web:80
+    (see README); without it the cloudflared service waits idle.

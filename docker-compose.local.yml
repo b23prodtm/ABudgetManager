@@ -16,3 +16,7 @@ services:
   api:
     environment:
       API_TOKEN: "${API_TOKEN:?Set API_TOKEN in your shell or .env (e.g. openssl rand -hex 32)}"
+  cloudflared:
+    environment:
+      # Optional locally: empty = tunnel disabled, service waits idle.
+      TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}"
