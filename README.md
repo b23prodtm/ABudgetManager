@@ -108,6 +108,36 @@ php bin/cake.php migrations migrate
 php bin/cake.php server
 ```
 
+## Cookies and consent
+
+Consent is managed by [CookieConsent](https://cookieconsent.orestbida.com/)
+(vanilla-cookieconsent) **3.3.1**, MIT-licensed and **self-hosted** under
+`web/webroot/vendor/cookieconsent-3.3.1/` (JS, CSS and `LICENSE`; no CDN for
+the library itself), configured in `web/webroot/js/cookieconsent-config.js`
+with `web/webroot/css/cookieconsent-site.css` for button order.
+
+Audit basis: no analytics, advertising, social widgets, third-party iframes
+or browser storage (`localStorage`/`sessionStorage`); CSS and fonts are
+local. Only strictly necessary cookies are set without consent: the PHP
+session (login), the CSRF token (`httpOnly`) and the consent cookie itself
+(`cc_cookie`, choice kept **182 days**). The `necessary` category is locked
+(`readOnly`).
+
+The only third-party content is **Chart.js from jsDelivr** on the Salary
+page, in the opt-in `external` category: its `<script>` tags carry
+`type="text/plain" data-category="external"`, so nothing is requested from
+jsDelivr before consent and the salary table works without it. First display
+offers **Tout refuser / Personnaliser / Tout accepter** at the same level;
+the permanent **Gérer mes cookies** footer link reopens preferences at any
+time, and changing the `external` category reloads the page so withdrawal
+takes effect immediately.
+
+To upgrade the library, replace the vendored files with the new release's
+`dist/cookieconsent.umd.js`, `dist/cookieconsent.css` and `LICENSE`, rename
+the directory to the new version, and update the references in
+`web/templates/layout/default.php`, the config header, this section and
+`web/tests/TestCase/View/CookieConsentTest.php`.
+
 ## Tests
 
 ```sh
