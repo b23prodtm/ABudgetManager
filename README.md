@@ -24,7 +24,8 @@ UI in French, code and docs in English, amounts in EUR (stored as integer cents)
 | `web/` | CakePHP 5 application (SQLite) |
 | `api/` | Flask API: `POST /extract/statement`, `POST /extract/payslip` (multipart `file`, PDF), `GET /health` |
 | `db/` | Owner of the SQLite volume: nightly `VACUUM INTO` backups, 14 kept (`/data/backups`) |
-| `docker-compose.yml` | Root compose read as-is by balena: `init-web` (migrations, salt), `db`, `web`, `api` |
+| `cloudflared/` | Optional Cloudflare Tunnel connector (pinned official binary, checksum-verified; per-architecture Dockerfiles for balena, plain `Dockerfile` for local/CI) |
+| `docker-compose.yml` | Root compose read as-is by balena: `init-web` (migrations, salt), `db`, `web`, `api`, `cloudflared` (optional, idle without a tunnel token) |
 | `docker-compose.local.yml` | Local-only override layering shell/`.env` substitution on the root compose (ignored by balena) |
 
 ## Deployment (Balena Cloud)
@@ -33,6 +34,9 @@ Click the **balena deploy** button above and pick a fleet (e.g. `raspberry-pi2`)
 then set the variables below in the balenaCloud dashboard **before relying on
 the deployment**. The web UI is served on port 80 of the device; the `api`
 service publishes no port and is reachable only on the internal network.
+Optionally, the `cloudflared` service can expose the web UI on a public
+hostname through a Cloudflare Tunnel, with no inbound port opened (see
+*Cloudflare Tunnel* below); without a tunnel token it simply waits idle.
 
 ### How balena variables work here
 
@@ -65,6 +69,7 @@ with 401), and one set on only one of `web`/`init-web` breaks the salt match.
 | `API_TOKEN` | **Yes, secret** | One all-services fleet/device variable (recommended: a single value cannot mismatch), or identical service-scoped values on `web` and `api` | Generate e.g. with `openssl rand -hex 32`. `web` sends it as a Bearer token and `api` checks it, so both services must receive the **same** value. If it is empty/unset the extraction API accepts **unauthenticated** requests on the internal network — do not run a real deployment that way. |
 | `APP_FULL_BASE_URL` | Yes for real use | `web` service, or all services | Public URL of the device/app, e.g. `https://budget.example.com`. The `http://localhost` compose/`balena.yml` default is for local use only. |
 | `SECURITY_SALT` | No, secret if set | All services, or identical values on `web` and `init-web` | See below. |
+| `TUNNEL_TOKEN` | No, **secret** if set | **`cloudflared` service only** (fleet or device) | Cloudflare Tunnel token; empty/unset = tunnel disabled, service waits idle. See *Cloudflare Tunnel* below. |
 
 `SECURITY_SALT`: if the variable is set (non-empty) it takes priority and is used
 as-is; it is **not** written to disk. If it is unset/empty, the entrypoint
@@ -79,6 +84,55 @@ all-services change restarts every service, a service-scoped change only
 that service — when rotating `API_TOKEN` with service scopes, update `web` and
 `api` to the same new value.
 
+## Cloudflare Tunnel (optional public hostname)
+
+The `cloudflared` service runs the official Cloudflare Tunnel connector
+(pinned binary, SHA256-verified at build time; the official
+`cloudflare/cloudflared` image has no ARMv7 variant, so this repository
+builds its own Alpine image around the official `cloudflared-linux-armhf`
+binary for Raspberry Pi 2/3 armv7hf devices, with `arm64`/`amd64` binaries
+for aarch64/x86_64). It only dials out to Cloudflare: no inbound port is
+opened on the device or the router, and the service publishes no port.
+
+1. In Cloudflare Zero Trust, create a tunnel (connector type: Cloudflared)
+   for a domain managed by Cloudflare.
+2. Copy its tunnel token into the balenaCloud dashboard as the
+   `TUNNEL_TOKEN` variable, **scoped to the `cloudflared` service only**
+   (fleet or device variables — not all services, so no other container
+   receives it).
+3. Deploy (deploy button above) and check the `cloudflared` service logs:
+   with no token it logs that the tunnel is disabled and waits idle, so
+   local runs, CI and the homepage are unaffected; with a token it
+   connects to Cloudflare and the connector shows healthy in Zero Trust.
+4. Only once the connector is healthy, add the public hostname route in
+   Cloudflare **last**, for example `budget.example.com` ->
+   `http://web:80` (the `web` service name and its container port 80 on
+   the compose network; `web` is the CakePHP/Apache service, which also
+   publishes device port 80).
+5. Set `APP_FULL_BASE_URL` to `https://budget.example.com` (your real
+   hostname). This must match the tunnel hostname exactly: in production
+   the app rejects requests whose `Host` header differs from
+   `APP_FULL_BASE_URL` (host-header-injection protection).
+
+Security:
+
+* The tunnel token is a secret: anyone holding it can run the tunnel.
+  Never commit it to this repository, put it in `balena.yml` or the
+  compose files, pass it on a command line, or print it in logs. The
+  entrypoint lets `cloudflared` read it from the `TUNNEL_TOKEN`
+  environment variable itself.
+* If the token may have leaked, rotate/revoke it in Cloudflare Zero Trust
+  and update the dashboard variable; changing the variable restarts only
+  the `cloudflared` service.
+* To disable the tunnel, remove the `TUNNEL_TOKEN` dashboard variable
+  (the service goes back to waiting idle) and delete the public hostname
+  route in Cloudflare.
+* The tunnel makes the login page reachable from the internet. Keep a
+  strong account password, and consider putting a Cloudflare Access
+  policy in front of the hostname for an extra authentication layer.
+* HTTPS is terminated by Cloudflare; traffic between Cloudflare and the
+  device travels inside the encrypted tunnel to `web:80`.
+
 ## Run (local Docker Compose)
 
 Locally, layer `docker-compose.local.yml` (ignored by balena) over the root
@@ -89,6 +143,7 @@ Compose refuses to start without it:
 export API_TOKEN=$(openssl rand -hex 32)   # or put it in a local .env (git-ignored)
 # optional: export APP_FULL_BASE_URL=http://localhost
 # optional: export SECURITY_SALT=$(openssl rand -hex 32)   # else /data/.salt is generated
+# optional: export TUNNEL_TOKEN=...   # else cloudflared waits idle (tunnel disabled)
 docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 # http://localhost
 ```

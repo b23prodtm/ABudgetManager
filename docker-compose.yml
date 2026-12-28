@@ -61,5 +61,21 @@ services:
     environment:
       API_TOKEN: ""
 
+  # Optional Cloudflare Tunnel connector (public hostname -> web:80).
+  # Outbound only: publishes no port. Empty token = waits idle, so the
+  # stack, local runs and CI are unaffected until a tunnel is configured.
+  cloudflared:
+    build: ./cloudflared
+    restart: unless-stopped
+    depends_on:
+      - web
+    environment:
+      # Empty default only: set the real tunnel token as a balenaCloud
+      # dashboard variable scoped to the cloudflared service only
+      # (see README). Never commit or print the token.
+      TUNNEL_TOKEN: ""
+    mem_limit: 64m
+    mem_reservation: 32m
+
 volumes:
   data:
