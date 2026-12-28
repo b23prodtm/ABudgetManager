@@ -38,7 +38,11 @@ $last = $rows ? end($rows) : null;
 <?php if ($trend['r2'] !== null) : ?>
     <p>R² = <?= number_format($trend['r2'], 3, ',', '') ?> · RMSE = <?= Money::format((int)round($trend['rmse'])) ?></p>
 <?php endif; ?>
-<div class="card"><canvas id="salaryChart" height="110"></canvas></div>
+<div class="card">
+    <canvas id="salaryChart" height="110"></canvas>
+    <p id="salaryChartBlocked">Le graphique nécessite votre accord pour charger Chart.js depuis jsDelivr.
+        <a href="#" data-cc="show-preferencesModal">Gérer mes cookies</a></p>
+</div>
 <?php endif; ?>
 
 <div class="scroll">
@@ -67,8 +71,11 @@ $last = $rows ? end($rows) : null;
 
 <?php if ($last) : ?>
 <?php $this->append('script'); ?>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
-<script>
+<?php // Chart.js (jsDelivr) : bloqué avant accord « external » par
+      // CookieConsent (type="text/plain" + data-category/data-src) ;
+      // aucun appel au CDN tant que la catégorie n'est pas acceptée. ?>
+<script type="text/plain" data-category="external" data-src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script type="text/plain" data-category="external">
 (function () {
     var rows = <?= json_encode(array_map(fn($r) => [substr($r['month'], 0, 7), $r['net_paid'] / 100, round($r['moving_average']) / 100, $r['trend'] === null ? null : round($r['trend']) / 100], $rows)) ?>;
     var fc = <?= json_encode(array_map(fn($f) => [substr($f['month'], 0, 7), round($f['value']) / 100], $trend['forecast'])) ?>;
@@ -78,6 +85,8 @@ $last = $rows ? end($rows) : null;
     var forecast = pad(rows.length).concat(fc.map(function (f) { return f[1]; }));
     if (fc.length) { forecast[lastIdx] = rows[lastIdx][3]; }
     if (typeof Chart === 'undefined') { return; }
+    var blocked = document.getElementById('salaryChartBlocked');
+    if (blocked) { blocked.style.display = 'none'; }
     new Chart(document.getElementById('salaryChart'), {
         type: 'line',
         data: { labels: labels, datasets: [

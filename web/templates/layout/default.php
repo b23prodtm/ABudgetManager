@@ -13,6 +13,8 @@
     <title>Mon Budget — <?= h($this->fetch('title')) ?></title>
     <?= $this->Html->meta('icon') ?>
     <?= $this->Html->css(['normalize.min', 'milligram.min', 'app']) ?>
+    <?= $this->Html->css('/vendor/cookieconsent-3.3.1/cookieconsent.css') ?>
+    <?= $this->Html->css('cookieconsent-site') ?>
     <?= $this->fetch('meta') ?>
     <?= $this->fetch('css') ?>
 </head>
@@ -38,6 +40,13 @@
         <?= $this->Flash->render() ?>
         <?= $this->fetch('content') ?>
     </main>
+    <footer class="site-footer">
+        <a href="#" data-cc="show-preferencesModal">Gérer mes cookies</a>
+    </footer>
     <?= $this->fetch('script') ?>
+    <?php // CookieConsent auto-hébergé (aucun CDN), chargé après les scripts
+          // de page pour pouvoir bloquer ceux marqués data-category. ?>
+    <?= $this->Html->script('/vendor/cookieconsent-3.3.1/cookieconsent.umd.js') ?>
+    <?= $this->Html->script('cookieconsent-config') ?>
 </body>
 </html>
