@@ -41,6 +41,11 @@
         <?= $this->fetch('content') ?>
     </main>
     <footer class="site-footer">
+        <p class="security-note">Sécurité : vos données budget ne sont pas mises en cache
+            dans le navigateur (pages privées, « no-store ») et le fichier de relevé
+            n’est pas conservé après analyse. Ne saisissez jamais vos identifiants
+            bancaires ici : seul le relevé que vous déposez vous-même est utilisé.
+            Déconnectez-vous sur un appareil partagé.</p>
         <a href="#" data-cc="show-preferencesModal">Gérer mes cookies</a>
     </footer>
     <?= $this->fetch('script') ?>

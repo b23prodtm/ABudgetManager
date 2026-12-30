@@ -8,6 +8,9 @@ $this->assign('title', 'Nouveau mois');
 <h2>Nouveau mois</h2>
 <p>Déposez vos deux fichiers : vous pourrez corriger les données extraites avant de valider.
     Les fichiers ne sont pas conservés : seules les données validées sont enregistrées.</p>
+<p class="security-note">Sécurité : aucun identifiant bancaire ne vous sera jamais demandé.
+    Déposez uniquement le fichier de relevé exporté depuis votre banque ; les pages de
+    votre budget sont privées et non mises en cache dans le navigateur (« no-store »).</p>
 <?= $this->Form->create(null, ['type' => 'file']) ?>
 <div class="row">
     <div class="column"><?= $this->Form->control('month', ['type' => 'month', 'label' => 'Mois concerné', 'value' => $defaultMonth, 'required' => true]) ?></div>

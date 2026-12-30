@@ -193,6 +193,21 @@ the directory to the new version, and update the references in
 `web/templates/layout/default.php`, the config header, this section and
 `web/tests/TestCase/View/CookieConsentTest.php`.
 
+## Cache and sensitive data
+
+* **No user/budget data is cached.** The CakePHP `Cache` adapters
+  (`web/config/app.php`) hold only framework data (translations, model
+  metadata). Dashboard, salary, statement and export responses are sent
+  with `Cache-Control: no-store, private`, and the app uses no
+  `localStorage`/`sessionStorage`/IndexedDB, so budget data is not kept
+  in the browser cache or storage (shared-device safety). The security
+  notice in the page footer and on the upload page states this to the user.
+* **Bank credentials are never asked for.** The only bank input is the
+  statement file (CSV/TXT/PDF) or pasted text the user provides herself;
+  it is processed in memory / a temp file and never stored (see above).
+  Tests and simulations must use synthetic data only — never commit a
+  real statement, account number or credential.
+
 ## Tests
 
 ```sh
