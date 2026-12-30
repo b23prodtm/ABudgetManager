@@ -57,6 +57,12 @@ class AppController extends Controller
 
     public function beforeFilter(EventInterface $event): void
     {
+        // Budget/salary pages are private user data: never let a browser
+        // or proxy cache them (shared-device leak). Static assets are not
+        // served through controllers and keep their normal caching.
+        $this->response = $this->response
+            ->withHeader('Cache-Control', 'no-store, private')
+            ->withHeader('Pragma', 'no-cache');
         $userId = $this->userId();
         $this->set('currentUserId', $userId);
         $this->set('currentUserEmail', $this->request->getSession()->read('Auth.email'));
