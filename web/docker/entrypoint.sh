@@ -58,9 +58,10 @@ schema_ready() {
     '
 }
 
-# Migration versions must fit signed 32-bit PHP integers on armhf.
+# Migration versions must fit signed 32-bit PHP integers on armhf
+# (App\Migration\AppMigration accepts YYYYMMDD/YYYYMMDDNN only).
 # Older 14-digit timestamp versions saturated to 2147483647 there and
-# made Phinx reject the log. Repair legacy/sentinel rows from the actual
+# corrupted the log. Repair legacy/sentinel rows from the actual
 # schema before migrating, preserving data and taking a backup first.
 repair_migration_log() {
     php <<'PHP'

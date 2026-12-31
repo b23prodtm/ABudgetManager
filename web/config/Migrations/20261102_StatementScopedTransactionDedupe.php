@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
 
-use Migrations\BaseMigration;
+use App\Migration\AppMigration;
 
-class StatementScopedTransactionDedupe extends BaseMigration
+class StatementScopedTransactionDedupe extends AppMigration
 {
     public function up(): void
     {
