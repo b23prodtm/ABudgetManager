@@ -14,7 +14,7 @@ set -eu
 docker compose stop web db
 
 # Capture the complete app migration log (version + name) as migrated.
-EXPECTED=$(docker compose run --rm --no-deps --entrypoint php init-web -r '
+docker compose run --rm --no-deps --entrypoint php init-web -r '
     $pdo = new PDO("sqlite:/data/budget.sqlite");
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $rows = $pdo->query(
@@ -39,9 +39,10 @@ EXPECTED=$(docker compose run --rm --no-deps --entrypoint php init-web -r '
             exit(1);
         }
     }
-    echo json_encode($rows);
-')
-echo "migration log before simulated corruption: $EXPECTED"
+    file_put_contents("/data/.migration-upgrade-expected.json", json_encode($rows));
+    fwrite(STDERR, "migration log before simulated corruption: "
+        . json_encode($rows) . PHP_EOL);
+'
 
 # Keep the migrated schema and every other log row; collapse only the
 # two renamed app migrations to the single sentinel row an armhf
@@ -70,7 +71,7 @@ docker compose run --rm --no-deps --entrypoint php init-web -r '
 # Init must repair the log (with backup) and migrate cleanly.
 docker compose run --rm --no-deps init-web
 
-docker compose run --rm --no-deps -e EXPECTED="$EXPECTED" --entrypoint php init-web -r '
+docker compose run --rm --no-deps --entrypoint php init-web -r '
     $pdo = new PDO("sqlite:/data/budget.sqlite");
     $rows = $pdo->query(
         "SELECT version, migration_name FROM cake_migrations"
@@ -80,7 +81,10 @@ docker compose run --rm --no-deps -e EXPECTED="$EXPECTED" --entrypoint php init-
         $row["version"] = (string) $row["version"];
     }
     unset($row);
-    $expected = json_decode((string) getenv("EXPECTED"), true);
+    $expected = json_decode((string) file_get_contents(
+        "/data/.migration-upgrade-expected.json"
+    ), true);
+    unlink("/data/.migration-upgrade-expected.json");
     if ($rows !== $expected) {
         fwrite(STDERR, "unexpected cake_migrations rows: " . json_encode($rows)
             . " expected: " . json_encode($expected) . PHP_EOL);
