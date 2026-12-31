@@ -75,8 +75,8 @@ jobs:
           docker compose exec -T db ls /data/budget.sqlite
           python3 tests/functional_signup.py http://localhost
      - name: Migration upgrade test
-            run: bash tests/test_migration_upgrade.sh
-           - name: Show logs on failure
+          run: bash tests/test_migration_upgrade.sh
+         - name: Show logs on failure
         if: failure()
         run: docker compose logs
       - name: Tear down
