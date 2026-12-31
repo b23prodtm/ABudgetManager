@@ -58,7 +58,206 @@ schema_ready() {
     '
 }
 
+# Migration versions must fit signed 32-bit PHP integers on armhf
+# (App\Migration\AppMigration accepts YYYYMMDD/YYYYMMDDNN only).
+# Older 14-digit timestamp versions saturated to 2147483647 there and
+# corrupted the log. Repair legacy/sentinel rows from the actual
+# schema before migrating, preserving data and taking a backup first.
+# cakephp/migrations 5.x tracks history in cake_migrations (plugin
+# column, null for the app); older installs may still use phinxlog,
+# which the plugin auto-detects. Repair whichever table is present.
+repair_migration_log() {
+    php <<'PHP'
+<?php
+$db = getenv("DB_PATH") ?: "/data/budget.sqlite";
+if (!is_file($db)) {
+    exit(0);
+}
+try {
+    $pdo = new PDO("sqlite:" . $db);
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $tables = $pdo->query("SELECT name FROM sqlite_master WHERE type = \"table\"")
+        ->fetchAll(PDO::FETCH_COLUMN);
+    $logTables = array_values(array_intersect(
+        ["cake_migrations", "phinxlog"],
+        $tables
+    ));
+    if (!$logTables) {
+        exit(0);
+    }
+    $logColumns = [];
+    $logPrimaryKeys = [];
+    $logRows = [];
+    foreach ($logTables as $logTable) {
+        $tableInfo = $pdo->query("PRAGMA table_info(" . $logTable . ")")
+            ->fetchAll(PDO::FETCH_ASSOC);
+        $columns = array_column($tableInfo, "name");
+        if (!in_array("version", $columns, true)) {
+            continue;
+        }
+        $logColumns[$logTable] = $columns;
+        // cake_migrations is WITHOUT ROWID, so rowid cannot identify a
+        // row there. Remember the declared primary key (in key order)
+        // and delete by it below; phinxlog gets the same treatment.
+        $primaryKey = array_filter(
+            $tableInfo,
+            static fn (array $column): bool => (int) $column["pk"] > 0
+        );
+        usort(
+            $primaryKey,
+            static fn (array $a, array $b): int => (int) $a["pk"] <=> (int) $b["pk"]
+        );
+        $logPrimaryKeys[$logTable] = array_column($primaryKey, "name");
+        $logRows[$logTable] = $pdo->query(
+            "SELECT * FROM " . $logTable
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
+    if (!$logColumns) {
+        exit(0);
+    }
+
+    $tableColumns = static function (string $table) use ($pdo, $tables): array {
+        if (!in_array($table, $tables, true)) {
+            return [];
+        }
+        return $pdo->query("PRAGMA table_info(" . $table . ")")
+            ->fetchAll(PDO::FETCH_COLUMN, 1);
+    };
+    $initialApplied = count(array_intersect(
+        ["email", "password"],
+        $tableColumns("users")
+    )) === 2
+        && $tableColumns("categories")
+        && $tableColumns("rules")
+        && $tableColumns("settings")
+        && $tableColumns("transactions");
+
+    $dedupeApplied = false;
+    if (in_array("transactions", $tables, true)) {
+        foreach ($pdo->query("PRAGMA index_list(transactions)")->fetchAll(PDO::FETCH_ASSOC) as $index) {
+            if (empty($index["unique"])) {
+                continue;
+            }
+            $indexColumns = $pdo->query(
+                "PRAGMA index_info(" . $pdo->quote($index["name"]) . ")"
+            )->fetchAll(PDO::FETCH_COLUMN, 2);
+            if ($indexColumns === ["user_id", "statement_id", "dedupe_key"]) {
+                $dedupeApplied = true;
+                break;
+            }
+        }
+    }
+
+    $desired = [];
+    if ($initialApplied) {
+        $desired[20261101] = "InitialSchema";
+    }
+    if ($dedupeApplied) {
+        $desired[20261102] = "StatementScopedTransactionDedupe";
+    }
+    $legacyVersions = ["20261101000000", "20261101224500", "2147483647"];
+    $legacyRows = [];
+    foreach ($logRows as $logTable => $rows) {
+        foreach ($rows as $row) {
+            // App migrations only: plugin rows are not ours to repair.
+            if (array_key_exists("plugin", $row) && $row["plugin"] !== null) {
+                continue;
+            }
+            $version = (string) $row["version"];
+            $name = (string) ($row["migration_name"] ?? "");
+            if (in_array($version, $legacyVersions, true)
+                || (isset($desired[(int) $version]) && $desired[(int) $version] !== $name && $name !== "")
+            ) {
+                $legacyRows[$logTable][] = $row;
+            }
+        }
+    }
+    if (!$legacyRows) {
+        exit(0);
+    }
+
+    $backupDir = dirname($db) . "/backups";
+    if (!is_dir($backupDir) && !mkdir($backupDir, 0775, true) && !is_dir($backupDir)) {
+        throw new RuntimeException("cannot create backup directory");
+    }
+    $backup = $backupDir . "/budget-before-migration-repair-"
+        . date("YmdHis") . "-" . getmypid() . ".sqlite";
+    if (!copy($db, $backup)) {
+        throw new RuntimeException("cannot back up database before migration repair");
+    }
+
+    $pdo->beginTransaction();
+    foreach ($legacyRows as $logTable => $rows) {
+        $columns = $logColumns[$logTable];
+        $identityColumns = $logPrimaryKeys[$logTable] ?? [];
+        if (!$identityColumns) {
+            $identityColumns = array_values(array_intersect(
+                ["version", "plugin", "migration_name"],
+                $columns
+            ));
+        }
+        $conditions = array_map(
+            static fn (string $column): string =>
+                '"' . str_replace('"', '""', $column) . '" IS ?',
+            $identityColumns
+        );
+        $delete = $pdo->prepare(
+            "DELETE FROM " . $logTable . " WHERE " . implode(" AND ", $conditions)
+        );
+        foreach ($rows as $row) {
+            $delete->execute(array_map(
+                static fn (string $column) => $row[$column] ?? null,
+                $identityColumns
+            ));
+        }
+        $existingQuery = "SELECT version FROM " . $logTable;
+        if (in_array("plugin", $columns, true)) {
+            $existingQuery .= " WHERE plugin IS NULL";
+        }
+        $existing = $pdo->query($existingQuery)->fetchAll(PDO::FETCH_COLUMN);
+        $existing = array_map("strval", $existing);
+        foreach ($desired as $version => $name) {
+            if (in_array((string) $version, $existing, true)) {
+                continue;
+            }
+            $values = ["version" => $version];
+            if (in_array("migration_name", $columns, true)) {
+                $values["migration_name"] = $name;
+            }
+            if (in_array("plugin", $columns, true)) {
+                $values["plugin"] = null;
+            }
+            $now = date("Y-m-d H:i:s");
+            foreach (["start_time", "end_time"] as $column) {
+                if (in_array($column, $columns, true)) {
+                    $values[$column] = $now;
+                }
+            }
+            if (in_array("breakpoint", $columns, true)) {
+                $values["breakpoint"] = 0;
+            }
+            $names = array_keys($values);
+            $sql = "INSERT INTO " . $logTable
+                . " (" . implode(", ", $names) . ") VALUES ("
+                . implode(", ", array_fill(0, count($names), "?")) . ")";
+            $pdo->prepare($sql)->execute(array_values($values));
+        }
+    }
+    $pdo->commit();
+    echo "Repaired legacy migration log; backup: " . $backup . PHP_EOL;
+} catch (Throwable $e) {
+    if (isset($pdo) && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    fwrite(STDERR, "ERROR: migration log repair failed: " . $e->getMessage() . PHP_EOL);
+    exit(1);
+}
+PHP
+}
+
 if [ "$1" = "init" ]; then
+    repair_migration_log
+    chown -R www-data:www-data /data
     echo "Applying database migrations..."
     su -s /bin/sh www-data -c "cd /var/www/html && php bin/cake.php migrations migrate"
     chown -R www-data:www-data /data

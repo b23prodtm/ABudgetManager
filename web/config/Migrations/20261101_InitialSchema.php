@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
 
-use Migrations\BaseMigration;
+use App\Migration\AppMigration;
 
-class InitialSchema extends BaseMigration
+class InitialSchema extends AppMigration
 {
     public function change(): void
     {
