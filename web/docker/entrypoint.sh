@@ -86,16 +86,30 @@ try {
         exit(0);
     }
     $logColumns = [];
+    $logPrimaryKeys = [];
     $logRows = [];
     foreach ($logTables as $logTable) {
-        $columns = $pdo->query("PRAGMA table_info(" . $logTable . ")")
-            ->fetchAll(PDO::FETCH_COLUMN, 1);
+        $tableInfo = $pdo->query("PRAGMA table_info(" . $logTable . ")")
+            ->fetchAll(PDO::FETCH_ASSOC);
+        $columns = array_column($tableInfo, "name");
         if (!in_array("version", $columns, true)) {
             continue;
         }
         $logColumns[$logTable] = $columns;
+        // cake_migrations is WITHOUT ROWID, so rowid cannot identify a
+        // row there. Remember the declared primary key (in key order)
+        // and delete by it below; phinxlog gets the same treatment.
+        $primaryKey = array_filter(
+            $tableInfo,
+            static fn (array $column): bool => (int) $column["pk"] > 0
+        );
+        usort(
+            $primaryKey,
+            static fn (array $a, array $b): int => (int) $a["pk"] <=> (int) $b["pk"]
+        );
+        $logPrimaryKeys[$logTable] = array_column($primaryKey, "name");
         $logRows[$logTable] = $pdo->query(
-            "SELECT rowid, * FROM " . $logTable
+            "SELECT * FROM " . $logTable
         )->fetchAll(PDO::FETCH_ASSOC);
     }
     if (!$logColumns) {
@@ -175,11 +189,26 @@ try {
     $pdo->beginTransaction();
     foreach ($legacyRows as $logTable => $rows) {
         $columns = $logColumns[$logTable];
+        $identityColumns = $logPrimaryKeys[$logTable] ?? [];
+        if (!$identityColumns) {
+            $identityColumns = array_values(array_intersect(
+                ["version", "plugin", "migration_name"],
+                $columns
+            ));
+        }
+        $conditions = array_map(
+            static fn (string $column): string =>
+                '"' . str_replace('"', '""', $column) . '" IS ?',
+            $identityColumns
+        );
         $delete = $pdo->prepare(
-            "DELETE FROM " . $logTable . " WHERE rowid = ?"
+            "DELETE FROM " . $logTable . " WHERE " . implode(" AND ", $conditions)
         );
         foreach ($rows as $row) {
-            $delete->execute([$row["rowid"]]);
+            $delete->execute(array_map(
+                static fn (string $column) => $row[$column] ?? null,
+                $identityColumns
+            ));
         }
         $existingQuery = "SELECT version FROM " . $logTable;
         if (in_array("plugin", $columns, true)) {
