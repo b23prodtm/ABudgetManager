@@ -73,6 +73,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/dashboard)" = 302
           docker compose exec -T api python -c "import urllib.request as u; assert b'ok' in u.urlopen('http://localhost:5000/health').read()"
           docker compose exec -T db ls /data/budget.sqlite
+          python3 tests/functional_signup.py http://localhost
       - name: Show logs on failure
         if: failure()
         run: docker compose logs
