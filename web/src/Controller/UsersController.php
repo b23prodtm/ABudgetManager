@@ -5,6 +5,8 @@ namespace App\Controller;
 
 use App\Service\UserSeeder;
 use Cake\Http\Response;
+use Cake\Log\Log;
+use Throwable;
 
 class UsersController extends AppController
 {
@@ -38,9 +40,26 @@ class UsersController extends AppController
             if (($data['password'] ?? '') !== ($data['password_confirm'] ?? null)) {
                 $user->setError('password_confirm', 'Les mots de passe ne correspondent pas');
             }
-            if (!$user->hasErrors() && $users->save($user)) {
-                (new UserSeeder())->seed((int)$user->id);
+            $saved = false;
+            if (!$user->hasErrors()) {
+                try {
+                    // Account + seeded categories/rules/settings are atomic:
+                    // a seeding failure must not leave a half-created user
+                    // behind an Internal Error page (issue #5).
+                    $saved = $users->getConnection()->transactional(function () use ($users, $user): bool {
+                        if (!$users->save($user)) {
+                            return false;
+                        }
+                        (new UserSeeder())->seed((int)$user->id);
 
+                        return true;
+                    });
+                } catch (Throwable $e) {
+                    Log::error('Signup failed: ' . $e->getMessage());
+                    $saved = false;
+                }
+            }
+            if ($saved) {
                 return $this->startSession($user);
             }
             $this->Flash->error('Inscription impossible : vérifiez le formulaire.');
