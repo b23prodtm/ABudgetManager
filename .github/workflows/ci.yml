@@ -74,9 +74,9 @@ jobs:
           docker compose exec -T api python -c "import urllib.request as u; assert b'ok' in u.urlopen('http://localhost:5000/health').read()"
           docker compose exec -T db ls /data/budget.sqlite
           python3 tests/functional_signup.py http://localhost
-     - name: Migration upgrade test
-          run: bash tests/test_migration_upgrade.sh
-         - name: Show logs on failure
+      - name: Migration upgrade test
+        run: bash tests/test_migration_upgrade.sh
+      - name: Show logs on failure
         if: failure()
         run: docker compose logs
       - name: Tear down
