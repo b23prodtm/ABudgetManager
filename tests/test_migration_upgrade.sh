@@ -1,6 +1,6 @@
 #!/bin/sh
 # Upgrade test for issue #14: simulate the armhf sentinel left in
-# phinxlog by 14-digit migration versions, restart init on the same
+# cake_migrations by 14-digit migration versions, restart init on the same
 # volume, then prove the stack serves and signup still works.
 set -eu
 
@@ -11,8 +11,8 @@ docker compose stop web db
 docker compose run --rm --no-deps --entrypoint php init-web -r '
     $pdo = new PDO("sqlite:/data/budget.sqlite");
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->exec("DELETE FROM phinxlog WHERE version <> (SELECT MIN(version) FROM phinxlog)");
-    $pdo->exec("UPDATE phinxlog SET version = 2147483647");
+    $pdo->exec("DELETE FROM cake_migrations WHERE version <> (SELECT MIN(version) FROM cake_migrations)");
+    $pdo->exec("UPDATE cake_migrations SET version = 2147483647");
 '
 
 # Init must repair the log (with backup) and migrate cleanly.
@@ -20,11 +20,11 @@ docker compose run --rm --no-deps init-web
 
 docker compose run --rm --no-deps --entrypoint php init-web -r '
     $pdo = new PDO("sqlite:/data/budget.sqlite");
-    $versions = $pdo->query("SELECT version FROM phinxlog ORDER BY version")
+    $versions = $pdo->query("SELECT version FROM cake_migrations WHERE plugin IS NULL ORDER BY version")
         ->fetchAll(PDO::FETCH_COLUMN);
     $versions = array_map("strval", $versions);
     if ($versions !== ["20261101", "20261102"]) {
-        fwrite(STDERR, "unexpected phinxlog versions: " . implode(",", $versions) . PHP_EOL);
+        fwrite(STDERR, "unexpected cake_migrations versions: " . implode(",", $versions) . PHP_EOL);
         exit(1);
     }
     $backups = glob("/data/backups/budget-before-migration-repair-*.sqlite");
